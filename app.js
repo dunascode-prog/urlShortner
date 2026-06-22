@@ -23,15 +23,17 @@ try {
   console.log(err);
 }
 const app = express();
-
 app.use(express.json());
+
+const cache = new Map();
 
 app.post("/shorten", async (req, res) => {
   const idp = generateId();
   const fin = encode(idp);
   try {
     const { longUrl } = req.body;
-
+    cache.set(fin, { url: longUrl, expiresIn: Date.now() + 6000 });
+    console.log(cache);
     await connect.query(
       `INSERT INTO urlStore(id, longurl)
                         VALUES($1, $2)`,
@@ -39,7 +41,7 @@ app.post("/shorten", async (req, res) => {
     );
 
     return res.status(200).json({
-      shortUrl: `https://localhost:${process.env.SERVER_PORT}/${fin}`,
+      shortUrl: `http://localhost:${process.env.SERVER_PORT}/${fin}`,
     });
   } catch (err) {
     console.log(err);
@@ -50,22 +52,24 @@ app.get("/", (req, res) => {
 });
 app.get("/:code", async (req, res) => {
   const { code } = req.params;
-
-  const longUrl = await connect.query(
-    `SELECT longUrl
-    FROM urlstore
-    WHERE id = $1`,
-    [code],
-  );
-
-  if (!longUrl.rows[0].longurl) {
-    return res.status(400).json({
-      status: "failed",
-      message: "URL doesn't exist",
-    });
+  const { url } = cache.get(code);
+  console.log(url);
+  if (!url) {
+    const longUrl = await connect.query(
+      `SELECT longUrl
+      FROM urlstore
+      WHERE id = $1`,
+      [code],
+    );
+    if (!longUrl.rows[0].longurl) {
+      return res.status(400).json({
+        status: "failed",
+        message: "URL doesn't exist",
+      });
+    }
   }
-  console.log(longUrl.rows[0].longurl);
-  res.redirect(302, `http://${longUrl.rows[0].longurl}`);
+
+  res.redirect(302, `${url || longUrl.rows[0].longurl}`);
 });
 app.listen(process.env.SERVER_PORT, () =>
   console.log(`running on ${process.env.SERVER_PORT}`),
